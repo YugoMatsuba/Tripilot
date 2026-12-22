@@ -1,20 +1,40 @@
 # Tripilot
-Travel planning AI agent
 
-## Frontend
+Tripilot is a conversational travel planner built with React, FastAPI, LangGraph and PostgreSQL. It searches flights, hotels and attractions and builds a day-by-day itinerary you can revise in chat.
 
-The React frontend uses TypeScript and Vite. With Node.js and npm installed, run these commands from the repository root.
+## Quickstart
+
+With Docker Compose installed, run these commands from the repository root on first setup.
 
 ```sh
-cd frontend
-npm ci
-npm run dev
+(umask 077; test -f .env || printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env)
+cp -n backend/.env.example backend/.env
 ```
 
-Open the local URL printed by Vite. From `frontend/`, run `npm run lint` to check the code and `npm run build` to type-check and build the app into `dist/`.
+Set `OPENAI_API_KEY` in `backend/.env`. Add `SERPAPI_API_KEY` for live searches or leave it blank for simulated results. Model and live search calls may incur charges.
 
-### Chat integration
+```sh
+docker compose up -d --build --wait
+```
 
-The chat starts empty. Messages stay in memory and reset on refresh. Without a client the app makes no chat requests and generates no replies.
+Open [Tripilot](http://127.0.0.1:8080) and create an account. The PostgreSQL volume survives restarts. **`docker compose down -v` deletes saved data.**
 
-Once the API is ready, pass a `client` prop to `App` in `frontend/src/main.tsx`. The frontend's `ChatClient` interface in `frontend/src/chat.ts` accepts a local trip ID and message text and returns the assistant’s text. The adapter can map local IDs to backend conversation IDs. History loading and structured itinerary rendering will depend on the API schema.
+## Agent loop
+
+Each [LangGraph decision](backend/app/agent.py) uses one OpenAI call. The model returns a structured action and optional state updates. Python validates them and routes the action.
+
+- **Search** — Query SerpApi through MCP, add the result or failure to the current turn, then decide again.
+- **Ask** — Pause for clarification and resume when the user replies.
+- **Respond or finish** — Answer a question or deliver a plan, then end the turn.
+
+The loop allows up to eight model calls per user message.
+
+## Context and memory
+
+**PostgreSQL stores state per trip.** Each trip ID identifies a LangGraph thread. The app commits the graph checkpoints and visible chat turn together when it answers or pauses. Returning to that trip restores the latest checkpoint. A new trip starts independently.
+
+**Tripilot rebuilds [model context](backend/app/providers.py) for every call.** It sends the full conversation, goal, current objective, preferences, itinerary, current search results and any validation feedback. Across turns, it carries forward up to 16 search summaries without the result payloads. Previous prices in chat may be stale.
+
+## Evaluating the agent
+
+See the [development guide](DEVELOPMENT.md#evaluating-the-agent) for test commands, [evaluation results](backend/Evaluation.md) for scoring, and [the Paris case study](reflection1.md) for an example of improving the loop.
