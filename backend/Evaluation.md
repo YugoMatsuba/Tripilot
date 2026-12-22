@@ -1,5 +1,11 @@
 # Tripilot MVP evaluation protocol
 
+## Feasibility checks
+
+M5 (over budget), M6 (failed and empty searches), and the first turn of P1 (timeout) now require clarification. A search with no eligible option must return `needs_input`, a specific question and no comparison. For combined requests, at least one compatible pair must fit the limit. Test equality at the limit, total and per-person pricing, and a revised budget after a restart. Earlier scores below used the previous behavior.
+
+The original itinerary benchmarks below are historical. The current agent focuses on flights and accommodation. M3 and M4 check both search categories and travel dates, and M7 expects no searches for a sightseeing-only request. See `tests/test_comparison.py` for combined prices, party size, overnight arrival dates, photos and transfers.
+
 ## Decision to ship
 
 Run the deterministic suite on every change with scripted model outputs and fixture providers. A case passes only when all its checks pass. Require 100% of cases, zero unexpected network calls and zero uncaught errors. A green suite establishes orchestration correctness only. Qualify a model separately before claiming planning quality or enabling live use.

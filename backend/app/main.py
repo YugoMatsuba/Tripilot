@@ -10,11 +10,11 @@ from langgraph.types import Command
 
 from . import storage
 from .agent import build_graph, new_turn, prior_searches
+from .comparison import build_comparison
 from .providers import events, openai_inference, serp_search, simulated_search
 from .schema import Message, Response
 
-LABELS = {"search_flights": "Searching flights…", "search_hotels": "Checking accommodation…",
-          "search_attractions": "Finding places to visit…"}
+LABELS = {"search_flights": "Searching flights…", "search_hotels": "Checking accommodation…"}
 
 
 def create_app(infer=None, lookup=None):
@@ -72,7 +72,7 @@ def create_app(infer=None, lookup=None):
             text = pauses[0].value if pauses else result["decision"]["reply"]
             reply = Response(status="needs_input" if pauses else "complete",
                              text=f"[Simulated search] {text}" if simulated else text,
-                             itinerary=result.get("itinerary") if pauses else result["decision"].get("itinerary"),
+                             comparison=None if pauses else build_comparison(result),
                              simulated=simulated)
             await save(reply.model_dump(mode="json"))
         return reply

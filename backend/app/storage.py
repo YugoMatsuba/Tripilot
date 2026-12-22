@@ -2,6 +2,7 @@ import hashlib
 import os
 import secrets
 from contextlib import asynccontextmanager
+from uuid import UUID
 
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
@@ -12,6 +13,8 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, EmailStr, Field
 from starlette.concurrency import run_in_threadpool
+
+from .comparison import clarification, display_reply
 
 router = APIRouter()
 hasher = PasswordHasher()
@@ -149,12 +152,29 @@ async def history(user=Depends(current_user)):
         trip = trips.setdefault(row["id"], {"id": row["id"], "title": row["title"],
                                           "dates": "", "messages": []})
         reply = row["reply"]
+        # Older clients saved failed comparisons as finished turns.
+        question = clarification(reply.get("comparison"))
+        if question:
+            prefix = "[Simulated search] " if reply.get("simulated") else ""
+            reply = {**reply, "text": prefix + question, "comparison": None}
         trip["messages"].extend([
             {"role": "user", "text": row["prompt"], "time": row["sent"]},
-            {"role": "assistant", "text": reply["text"], "time": row["received"],
+            {"role": "assistant", "text": display_reply(reply), "time": row["received"],
+             "comparison": reply.get("comparison"),
              "itinerary": reply.get("itinerary") if reply["status"] == "complete" else None},
         ])
     return list(trips.values())
+
+
+@router.delete("/trips/{trip_id}", status_code=204)
+async def delete_trip(trip_id: UUID, user=Depends(current_user)):
+    async with await connect() as db, db.transaction():
+        # Deleting the owned row locks the trip and cascades to its chat turns.
+        deleted = await db.execute("DELETE FROM trips WHERE id=%s AND owner=%s RETURNING id",
+                                   (trip_id, user["id"]))
+        if not await deleted.fetchone():
+            raise HTTPException(404, "Trip unavailable")
+        await AsyncPostgresSaver(db).adelete_thread(str(trip_id))
 
 
 @asynccontextmanager

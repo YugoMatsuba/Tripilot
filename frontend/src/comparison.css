@@ -1,0 +1,91 @@
+.welcome p { max-width: 62ch; margin: 14px auto 0; font-size: 14px; line-height: 1.6; text-wrap: pretty }
+.assistant.has-options { padding: 8px 0 0; gap: 12px }
+.assistant.has-options .bubble { width: 100%; padding: 0; border: 0; background: transparent; box-shadow: none }
+.has-options .bubble:before { display: none }
+.has-options .bubble > p { padding: 7px 0 14px; line-height: 1.5 }
+.comparison { font-size: 14px; color: #182041; font-variant-numeric: tabular-nums }
+.budget-strip { color: #fff; background: linear-gradient(118deg,#1b2155,#3d3991 75%,#534dbc); padding: 18px 22px; border-radius: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.budget-strip > div { display: grid; gap: 4px }
+.budget-strip > div:last-child { text-align: right }
+.budget-strip small, .budget-strip span { font-size: 13px; color: #dedfff }
+.budget-strip strong { font-size: clamp(21px,3cqw,30px); letter-spacing: -.6px }
+.budget-strip b { color: #adffde; font-size: 17px }
+.comparison .hint { margin: 10px 3px; color: var(--muted); font-size: 13px; line-height: 1.5 }
+.offer-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px }
+.offer-grid.single { grid-template-columns: minmax(0,650px) }
+.bubble .offer-grid section { margin: 0; min-width: 0 }
+.offer-title, .fare-head, .fare-foot, .rating { display: flex; align-items: center; gap: 8px }
+.offer-title { margin: 14px 0; font-size: 16px }
+.offer-title svg { color: var(--accent) }
+.offer-title select { margin-left: auto; border: 1px solid var(--line); border-radius: 9px; padding: 7px; color: var(--muted); background: white; font: inherit; font-size: 12px; max-width: 125px }
+.option, .empty-offers { border: 1px solid var(--line); border-radius: 16px; background: #fff; margin: 0 0 12px; box-shadow: 0 3px 10px #25336206; overflow: hidden }
+.option.chosen { border-color: #615be6; box-shadow: 0 0 0 1px #615be6,0 5px 16px #514ac417 }
+.option button:focus-visible { outline-offset: -3px }
+.option small { font-size: 12px; color: #535e7b; font-weight: 450 }
+.option strong { font-size: 18px; letter-spacing: -.5px; color: #151b42 }
+.option .fare, .option .stay-info { width: 100%; display: grid; justify-content: stretch; text-align: left; padding: 15px; gap: 12px }
+.option .fare:enabled:hover, .option .stay-info:enabled:hover { background: #f7f7ff }
+.fare-head small, .fare-foot strong, .stay-info .radio { margin-left: auto; flex: none }
+.radio { width: 17px; height: 17px; border: 1px solid #bfc6da; border-radius: 50%; flex: none; display: grid; place-items: center }
+.chosen .radio { color: white; background: var(--accent); border-color: var(--accent) }
+.radio svg { width: 13px; height: 13px; stroke-width: 3 }
+button:disabled .radio { display: none }
+.route { display: grid; grid-template-columns: 1fr 1.35fr 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--muted) }
+.route strong { display: block; font-size: 22px; margin-bottom: 2px }
+.route > span:last-child { text-align: right }
+.journey { text-align: center; font-size: 12px; font-weight: 500 }
+.journey i { display: flex; gap: 3px; align-items: center; margin: 2px auto; color: var(--accent) }
+.journey i:before, .journey i:after { content: ''; flex: 1; height: 1px; background: #bbb8fa }
+.journey svg { width: 15px; height: 15px; transform: rotate(45deg) }
+.bubble .option details { margin: 0; padding: 9px 15px; border-top: 1px dashed var(--line); font-size: 12px }
+.option summary { color: #4843bb }
+.leg { margin: 10px 0; line-height: 1.6 }
+.leg svg { width: 14px }
+.leg em { display: block; background: #efefff; color: #444093; font-style: normal; padding: 5px 8px; margin-top: 8px; border-radius: 6px }
+.option.stay { display: grid; grid-template-columns: 36% 1fr; min-height: 175px }
+.photos { position: relative; display: grid; place-items: center; background: #e9ecf6; color: #535e7b }
+.photos img { position: absolute; width: 100%; height: 100%; object-fit: cover; inset: 0 }
+.photos button { position: absolute; top: 45%; left: 5px; width: 25px; height: 25px; border-radius: 50%; color: #101330; background: #ffffffed }
+.photos button.after { left: auto; right: 5px }
+.photos small { position: absolute; right: 6px; bottom: 6px; padding: 3px 6px; color: white; background: #151b42bb; border-radius: 6px }
+.photos span { display: grid; justify-items: center; gap: 7px; font-size: 12px; text-align: center }
+.option .stay-info { gap: 5px; align-content: center; padding: 14px }
+.stay-info strong { margin-top: 7px }
+.stay-info b { font-size: 16px; line-height: 1.24 }
+.rating { font-size: 13px; font-weight: 700; gap: 4px }
+.rating svg { width: 14px; height: 14px; color: #d58800; fill: #f8ac28 }
+.more { color: #4843bb; font-weight: 600; padding: 10px; width: 100%; border-radius: 10px }
+.empty-offers { padding: 20px; color: var(--muted) }
+@container (max-width: 870px) {
+  .offer-grid { grid-template-columns: minmax(0,1fr); gap: 4px }
+  .has-options > .logo { display: none }
+}
+@container (max-width: 480px) {
+  .budget-strip { padding: 14px; gap: 8px }
+  .budget-strip span, .budget-strip small { font-size: 11px }
+  .budget-strip b { font-size: 14px }
+  .offer-title { font-size: 14px; flex-wrap: wrap }
+  .offer-title select { font-size: 12px; max-width: 110px }
+  .option .stay-info { padding: 10px }
+  .stay-info b { font-size: 14px }
+  .route strong { font-size: 19px }
+}
+
+.result-header { position: sticky; top: 0; z-index: 1; background: #fafbff }
+.jump-options { display: none }
+.reload-app { padding: 8px; color: #4843bb; font-size: 14px }
+@container (max-width: 870px) {
+  .jump-options { display: flex; gap: 8px; padding: 8px 0 }
+  .jump-options button { flex: 1; background: #ebebff; color: #393397; border-radius: 10px; font-weight: 600; min-height: 40px }
+  .jump-options button:hover { background: #dedfff }
+  .jump-options svg { width: 16px }
+}
+@media (max-height: 540px) { .result-header { position: static } }
+.photos .enlarge { inset: 0; width: 100%; height: 100%; border-radius: 0; cursor: zoom-in; padding: 0 }
+.photos dialog { background: #101533; color: white; border: none; border-radius: 18px; padding: 0; width: min(90vw, 720px); text-align: center }
+.photos dialog::backdrop { background: #090f32bb }
+.photos dialog img { position: static; object-fit: contain; max-height: 72vh; aspect-ratio: 4 / 3 }
+.photos dialog b { display: block; padding: 14px 56px }
+.photos dialog button { width: 35px; height: 35px }
+.photos button.close-photo { top: 10px; right: 10px; left: auto }
+.photos small { pointer-events: none }

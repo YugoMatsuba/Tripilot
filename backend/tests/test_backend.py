@@ -15,9 +15,9 @@ flight = dict(type="search_flights", origin="MEL", destination="NRT", adults=2,
               departure="2027-04-10", return_date="2027-04-13", currency="AUD")
 hotel = dict(type="search_hotels", destination="Tokyo", adults=2, rooms=1,
              check_in="2027-04-10", check_out="2027-04-13", currency="AUD")
-places = dict(type="search_attractions", destination="Tokyo", query="museums")
+alternative = dict(flight, destination="HND")
 ask = dict(type="ask_user", question="Dates?")
-done = dict(type="finish", reply="Ready", itinerary=None)
+done = dict(type="finish", reply="Ready")
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +62,9 @@ class Run:
             self.calls.append(query)
             if isinstance(results, Exception):
                 raise results
-            return [{"id": len(self.calls)}] if results is None else results
+            if results is not None:
+                return results
+            return [dict(row, id=len(self.calls)) for row in await simulated_search(query)]
 
         self.client = TestClient(create_app(infer, lookup))
 
@@ -73,7 +75,7 @@ class Run:
 
 
 def test_resume_and_isolation():
-    run = Run(ask, done, flight, done)
+    run = Run(ask, done, flight, dict(done, scope="flight"))
     first = run.send()
     assert first["status"] == "needs_input" and first["text"] == "Dates?"
     assert len(run.states) == 1 and not run.calls
@@ -87,11 +89,11 @@ def test_resume_and_isolation():
 
 def test_complete_and_revise():
     may = dict(flight, departure="2027-05-10", return_date="2027-05-13")
-    run = Run(flight, hotel, places, done, may, done)
-    assert run.send()["text"] == "Ready"
-    assert run.calls == [flight, hotel, places] and len(run.states) == 4
+    run = Run(flight, hotel, alternative, done, may, done)
+    assert run.send()["comparison"] is not None
+    assert run.calls == [flight, hotel, alternative] and len(run.states) == 4
     for i in range(1, 4):
-        assert run.states[i]["observations"][-1]["results"] == [{"id": i}]
+        assert run.states[i]["observations"][-1]["results"][0]["id"] == i
     run.send("May instead")
     state = run.states[4]
     assert state["goal"] == "Tokyo" and state["messages"][-1]["content"] == "May instead"
@@ -125,12 +127,14 @@ def test_repeat():
 def test_lookup_failure(result, status):
     run = Run(hotel, done, results=result)
     response = run.send()
+    assert response["status"] == "needs_input" and response["comparison"] is None
+    assert "?" in response["text"]
     assert run.states[1]["observations"][0]["status"] == status
     assert "secret" not in str((run.states, response))
 
 
 def test_bounds():
-    run = Run(*(dict(places, query=str(i)) for i in range(8)), done)
+    run = Run(*(dict(alternative, adults=i+1) for i in range(8)), done)
     run.send(status=503)
     assert len(run.states) == 8 and len(run.calls) == 7
     run.send()
@@ -145,14 +149,10 @@ def test_bad_requests_and_outage():
     assert "secret" not in str(run.send(status=503))
 
 
-def test_itinerary():
-    plan = [{"date": "2027-04-10", "activities": ["Museum"]}]
-    run = Run(dict(done, itinerary=plan), ask, done)
-    assert run.send()["itinerary"] == plan
-    assert run.send("Revise")["itinerary"] == plan
-    assert run.states[1]["itinerary"] == plan and len(run.states) == 2
-    assert run.send("Just explain the costs")["itinerary"] is None
-    assert run.states[2]["itinerary"] == plan
+def test_only_flight_and_hotel_search_actions():
+    run = Run(dict(type="search_attractions", destination="Tokyo", query="museums"), done)
+    run.send()
+    assert run.states[1]["correction"] and not run.calls
 
 
 def test_provider_contract(monkeypatch):
@@ -163,12 +163,12 @@ def test_provider_contract(monkeypatch):
     assert one_way["type"] == 2 and "return_date" not in one_way
     assert parameters(hotel) == dict(engine="google_hotels", q="Tokyo", adults=2,
         currency="AUD", check_in_date="2027-04-10", check_out_date="2027-04-13")
-    assert parameters(places)["q"] == "Tokyo museums"
+    assert parameters(alternative)["arrival_id"] == "HND"
     with pytest.raises(ValueError):
         parameters(dict(hotel, rooms=2))
     with pytest.raises(ValueError):
         normalize("google", {"error": "failure"})
-    assert normalize("google", {"organic_results": []}) == []
+    assert normalize("google_hotels", {"properties": []}) == []
     monkeypatch.delenv("SERPAPI_API_KEY", raising=False)
 
     async def infer(state):
@@ -212,8 +212,8 @@ def test_openai_validation_retry(monkeypatch):
     assert len(calls) == 2 and "adults" in calls[1]["input"]
 
 
-@pytest.mark.parametrize("payload", [None, {"result": {"organic_results": [{"title": "Museum"}]}},
-                                     {"result": '{"organic_results":[{"title":"Museum"}]}' }])
+@pytest.mark.parametrize("payload", [None, {"result": {"properties": [{"name": "Inn"}]}},
+                                     {"result": '{"properties":[{"name":"Inn"}]}' }])
 def test_mcp_adapter(monkeypatch, payload):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
@@ -221,9 +221,9 @@ def test_mcp_adapter(monkeypatch, payload):
     from app.providers import serp_search
 
     async def call_tool(name, args):
-        assert name == "search" and args == {"params": parameters(places)}
+        assert name == "search" and args == {"params": parameters(hotel)}
         return SimpleNamespace(isError=False, structuredContent=payload, content=[
-            SimpleNamespace(text='{"organic_results":[{"title":"Museum","unused":1}]}')])
+            SimpleNamespace(text='{"properties":[{"name":"Inn","unused":1}]}')])
 
     @asynccontextmanager
     async def session(self, name):
@@ -231,21 +231,24 @@ def test_mcp_adapter(monkeypatch, payload):
         yield SimpleNamespace(call_tool=call_tool)
 
     monkeypatch.setattr(MultiServerMCPClient, "session", session)
-    assert asyncio.run(serp_search("example")(places)) == [{"title": "Museum"}]
+    assert asyncio.run(serp_search("example")(hotel))[0]["name"] == "Inn"
 
 
 def test_evaluation_checks_routes_and_dates():
     from evaluate import check
 
     result = {
-        "observations": [{"query": q, "status": "ok"} for q in (flight, hotel, places)],
-        "decision": dict(done, itinerary=[{"date": f"2027-04-{d}"} for d in range(10, 14)]),
+        "observations": [{"query": q, "status": "ok"} for q in (flight, hotel, alternative)],
+        "decision": done,
     }
     assert check("M3", 0, result) == []
-    assert check("M4", 1, result) == ["flight route or dates", "stay", "itinerary coverage"]
+    assert check("M4", 1, result) == ["flight route or dates", "stay", "flight route or dates"]
     assert "categories" in check("M7", 0, result)
     result["observations"][0]["status"] = "empty"
     result["observations"][1]["status"] = "timeout"
+    result["observations"][2]["status"] = "empty"
+    assert "expected clarification" in check("M6", 0, result)
+    result["__interrupt__"] = ["Retry?"]
     assert check("M6", 0, result) == []
     assert check("M8", 0, {"observations": [], "__interrupt__": ["Dates?"]}) == []
 
@@ -380,3 +383,123 @@ def test_direct_answer_cannot_add_another_question():
 
     with pytest.raises(ValidationError):
         Explanation(action={"type": "respond", "reply": "The request timed out. Try again?"})
+
+
+@pytest.mark.parametrize("text,wrong,correct,scope", [
+    ("Find flights under this budget", hotel, flight, "flight"),
+    ("Find accommodation in Tokyo", flight, hotel, "accommodation"),
+    ("Hotels under AUD 600", dict(ask, question="Which airport?"), hotel, "accommodation"),
+    ("Flights to Tokyo", dict(ask, question="How many hotel rooms?"), flight, "flight"),
+])
+def test_only_requested_product(text, wrong, correct, scope):
+    run = Run(wrong, correct, done)
+    reply = run.send(text)
+    assert run.calls == [correct]
+    assert reply["comparison"]["scope"] == scope
+    assert reply["status"] == "complete"
+
+
+def test_product_scope_survives_pause_and_can_switch():
+    run = Run(ask, flight, done, hotel, done, flight, hotel, done)
+    assert run.send("Find flights")["status"] == "needs_input"
+    assert run.send("10–13 April")["comparison"]["scope"] == "flight"
+    assert run.send("Now find accommodation")["comparison"]["scope"] == "accommodation"
+    assert run.send("Compare both flights and hotels")["comparison"]["scope"] == "both"
+
+
+def test_reuse_exact_budget_on_narrower_followup():
+    budget = dict(amount=500000, currency="JPY", basis="per_person")
+    run = Run(dict(flight, currency="JPY"), dict(done, budget=budget),
+              dict(hotel, currency="JPY"), dict(done, budget=dict(budget, basis="total")))
+    run.send("Round-trip flights to Tokyo for two adults, ¥500,000 per person")
+    reply = run.send("Find accommodation under this budget")
+    assert reply["comparison"]["budget"] == budget
+    assert reply["comparison"]["scope"] == "accommodation"
+
+
+def test_over_budget_then_raise_limit():
+    quote = [{"price": 358620, "legs": [{"origin": "HND", "destination": "CDG"}]}]
+    query = dict(flight, currency="JPY", origin="HND", destination="CDG")
+    cap = dict(amount=200000, basis="total", currency="JPY")
+    run = Run(query, dict(done, budget=cap), query, dict(done, budget=dict(cap, amount=360000)),
+              results=quote)
+    first = run.send("Return flights to Paris, ¥200,000 total")
+    assert first["comparison"] is None and first["status"] == "needs_input"
+    assert "¥358,620 total" in first["text"] and "¥200,000 total" in first["text"]
+    assert "?" in first["text"] and "hotel" not in first["text"]
+    next_reply = run.send("Raise it to ¥360,000 total")
+    assert run.states[2]["last_budget"] == cap
+    assert run.states[2]["messages"][-2]["content"] == first["text"]
+    assert next_reply["status"] == "complete"
+    assert next_reply["comparison"]["scope"] == "flight"
+    assert next_reply["comparison"]["cheapest"] == 358620
+
+
+def test_combination_must_fit_and_exact_cap_is_allowed():
+    cap = dict(amount=900, basis="per_person", currency="AUD")
+    run = Run(flight, hotel, dict(done, budget=cap), flight, hotel,
+              dict(done, budget=dict(cap, amount=980)))
+    first = run.send("Flights and hotels for two, AUD 900 each")
+    assert first["status"] == "needs_input" and first["comparison"] is None
+    assert "AUD 980 per person" in first["text"] and "AUD 900 per person" in first["text"]
+    assert run.send("AUD 980 each")["comparison"]["pairs"][0]["total"] == 1960
+
+
+def test_no_price_or_incompatible_dates_asks_before_finishing():
+    for run, msg in [(Run(hotel, done, results=[{"name": "Unpriced"}]), "Hotels in Tokyo"),
+                     (Run(flight, dict(hotel, check_in="2027-04-11"), done), "Flights and hotels")]:
+        reply = run.send(msg)
+        assert reply["status"] == "needs_input" and reply["comparison"] is None
+        assert reply["text"].endswith("?")
+
+
+def test_date_retry_keeps_budget_even_when_model_drops_it():
+    cap = dict(amount=100, basis="total", currency="AUD")
+    run = Run(flight, dict(done, budget=cap),
+              dict(flight, departure="2027-04-11", return_date="2027-04-14"), done)
+    assert run.send("Round-trip flights under AUD 100 total")["status"] == "needs_input"
+    reply = run.send("Yes, try nearby dates")
+    assert reply["status"] == "needs_input" and reply["comparison"] is None
+    assert "AUD 100 total" in reply["text"]
+
+
+ROME = "Tokyo to Rome, flight 4–11 July, two adults,around 200000 yen budget"
+rome_flight = dict(flight, origin="HND", destination="FCO", currency="JPY",
+                   departure="2027-07-04", return_date="2027-07-11")
+rome_finish = dict(done, budget=dict(amount=200000, currency="JPY", basis="total"))
+
+
+@pytest.mark.parametrize("answer,expected_date,basis", [
+    ("Round trip, per person", "2027-07-11", "per_person"),
+    ("One way for both of us", None, "total"),
+    ("Return, total", "2027-07-11", "total"),
+])
+def test_rome_budget_before_lookup(answer, expected_date, basis):
+    run = Run(rome_flight, rome_finish)
+    prompt = run.send(ROME)
+    assert prompt["status"] == "needs_input" and prompt["comparison"] is None
+    assert "round trip" in prompt["text"] and "one way" in prompt["text"]
+    assert "per person" in prompt["text"] and not run.calls and not run.states
+    result = run.send(answer)
+    assert result["status"] == "complete"
+    assert run.calls == [dict(rome_flight, return_date=expected_date)]
+    assert result["comparison"]["budget"]["basis"] == basis
+    assert result["comparison"]["scope"] == "flight"
+
+
+def test_rome_clarifies_only_missing_detail():
+    run = Run(rome_flight, rome_finish)
+    first = run.send(ROME)
+    assert first["status"] == "needs_input"
+    second = run.send("Round trip")
+    assert second["status"] == "needs_input"
+    assert "per person" in second["text"] and "one way" not in second["text"]
+    assert not run.calls
+    assert run.send("per person")["comparison"]["limit"] == 400000
+
+
+def test_explicit_one_way_never_searches_a_return_or_asks_again():
+    run = Run(rome_flight, rome_finish, rome_flight, rome_finish)
+    assert run.send(ROME + ", one-way, total")["status"] == "complete"
+    assert run.send("Raise my budget to ¥240,000")["status"] == "complete"
+    assert all(q["return_date"] is None for q in run.calls)

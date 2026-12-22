@@ -5,7 +5,8 @@ from datetime import date
 from pydantic_core import from_json
 
 from .prompt import instructions
-from .schema import Decision, Explanation, SearchError
+from .schema import Explanation, SearchError
+from .scope import decision_schema
 
 events = ContextVar("events", default=None)
 
@@ -29,15 +30,23 @@ def openai_inference(key, model, simulated):
 
     async def infer(state):
         context = {k: state.get(k) for k in
-                   ("goal", "objective", "preferences", "messages", "observations",
-                    "search_history", "itinerary", "correction")}
+                   ("goal", "scope", "fare_type", "flight_basis", "objective", "preferences", "messages", "observations",
+                    "search_history", "correction", "last_budget")}
+        # Keep photo URLs and full route details out of each repeated inference.
+        context["observations"] = [
+            {**obs, "results": [{k: v for k, v in row.items() if k not in ("images", "originals")}
+                                for row in obs.get("results", [])[:5]]}
+            for obs in state.get("observations", [])
+        ]
         explain = is_explanation(state["messages"])
         prompt = instructions(date.today(), simulated)
+        if state.get("scope") in ("flight", "accommodation"):
+            prompt += f"\nThis is a {state['scope']}-only request. Never ask about the other category."
         if explain:
             prompt += ("\nOnly explain the preceding exchange. State what is known from the last "
                        "search and admit any unknown cause. Use one or two declarative sentences. Do not ask a question or restart planning.")
         options = dict(
-            model=model, store=False, text_format=Explanation if explain else Decision,
+            model=model, store=False, text_format=Explanation if explain else decision_schema(state.get("scope")),
             instructions=prompt,
             input=json.dumps(context, ensure_ascii=False),
         )
@@ -55,6 +64,12 @@ def openai_inference(key, model, simulated):
                 except ValueError:
                     continue
                 text = action.get("reply") or action.get("question")
+                # Search responses use a server-calculated comparison after validation.
+                if action.get("type") == "ask_user" and state.get("scope"):
+                    # Do not stream a question until the scope validator accepts it.
+                    continue
+                if state.get("observations") and action.get("type") != "ask_user":
+                    continue
                 if text and text != previous:
                     queue.put_nowait({"preview": f"[Simulated search] {text}" if simulated else text})
                     previous = text
@@ -64,12 +79,14 @@ def openai_inference(key, model, simulated):
 
 
 async def simulated_search(query):
-    example = {
-        "search_flights": {"airline": "Example Air", "party_total": 1600},
-        "search_hotels": {"name": "Example Hotel", "nightly": 180},
-        "search_attractions": {"title": "Example city museum"},
-    }[query["type"]]
-    return [{"simulated": True, **example}]
+    if query["type"] == "search_hotels":
+        return [{"simulated": True, "name": name, "nightly": nightly, "images": []}
+                for name, nightly in [("Example Lodge", 120), ("Example Hotel", 180),
+                                      ("Example Suites", 240)]]
+    return [{"simulated": True, "price": cost * query["adults"], "minutes": minutes,
+             "legs": [{"origin": query["origin"], "destination": query["destination"],
+                       "airline": airline, "minutes": minutes}], "layovers": []}
+            for airline, cost, minutes in [("Example Air", 800, 620), ("Demo Airways", 940, 580)]]
 
 
 def parameters(q):
@@ -86,31 +103,46 @@ def parameters(q):
         return dict(engine="google_hotels", q=q["destination"], adults=q["adults"],
                     currency=q["currency"], check_in_date=q["check_in"],
                     check_out_date=q["check_out"])
-    if q["type"] == "search_attractions":
-        return dict(engine="google", q=f'{q["destination"]} {q["query"]}')
     raise ValueError("Unsupported action")
 
 
 def normalize(engine, data):
     if not isinstance(data, dict) or data.get("error"):
         raise SearchError("rejected")
-    keys, fields = {
-        "google_flights": (["best_flights", "other_flights"], ["price", "total_duration", "flights"]),
-        "google_hotels": (["properties"], ["name", "rate_per_night", "total_rate", "overall_rating"]),
-        "google": (["organic_results"], ["title", "snippet", "link"]),
-    }[engine]
-    if not any(k in data for k in keys):
+    keys = {"google_flights": ["best_flights", "other_flights"],
+            "google_hotels": ["properties"]}[engine]
+    if not any(isinstance(data.get(k), list) for k in keys):
         raise SearchError("format")
-    rows = [row for key in keys for row in data.get(key, [])]
     results = []
-    for row in rows[:5]:
-        item = {field: row[field] for field in fields if field in row}
-        if "flights" in item:
-            item["flights"] = [
-                {k: leg.get(k) for k in ("airline", "departure_airport", "arrival_airport")}
-                for leg in item["flights"]
-            ]
-        results.append(item)
+    for row in [r for key in keys for r in (data.get(key) or [])][:30]:
+        if not isinstance(row, dict):
+            continue
+        if engine == "google_hotels":
+            images, originals = [], []
+            for photo in (row.get("images") or [])[:5]:
+                url = photo.get("thumbnail") or photo.get("original_image")
+                if isinstance(url, str) and url.startswith("https://"):
+                    images.append(url)
+                    original = photo.get("original_image")
+                    originals.append(original if isinstance(original, str) and original.startswith("https://") else url)
+            total = row.get("total_rate") or {}
+            results.append(dict(name=row.get("name"), rating=row.get("overall_rating"),
+                                reviews=row.get("reviews"), images=images, originals=originals,
+                                nightly=(row.get("rate_per_night") or {}).get("extracted_lowest"),
+                                price=total.get("extracted_after_taxes_fees") or total.get("extracted_lowest")))
+        else:
+            legs = []
+            for leg in row.get("flights", []):
+                start = leg.get("departure_airport") or {}
+                end = leg.get("arrival_airport") or {}
+                legs.append(dict(origin=start.get("id"), destination=end.get("id"),
+                                 departure=start.get("time"), arrival=end.get("time"),
+                                 airline=leg.get("airline"), number=leg.get("flight_number"),
+                                 minutes=leg.get("duration")))
+            results.append(dict(price=row.get("price"), minutes=row.get("total_duration"),
+                                legs=legs, layovers=[{"airport": stop.get("id"),
+                                                      "minutes": stop.get("duration")}
+                                                     for stop in row.get("layovers") or []]))
     return results
 
 

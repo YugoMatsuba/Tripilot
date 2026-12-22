@@ -101,3 +101,19 @@ nav p { margin: 12px; font-size: 14px }
 .popover { max-width: 85vw; overflow-wrap: anywhere }
 .popover button { margin-top: 10px }
 [role=alert] { color: #a02e37 }
+
+aside .brand { font-size: 12px; gap: 9px }
+.trip-row { display: flex; align-items: center; gap: 2px }
+.trip-row > button:first-child { min-width: 0; padding-inline: 8px; gap: 9px }
+.trip-row .remove-trip { width: 34px; height: 36px; padding: 0; flex: none; justify-content: center; color: #656c90 }
+.remove-trip svg { width: 17px }
+.remove-trip:enabled:hover { color: #b3293e; background: #ffe6eb }
+.remove-trip:disabled { opacity: .4 }
+.delete-trip { width: min(92vw, 400px); padding: 24px; border: 0; border-radius: 18px; color: inherit; box-shadow: 0 20px 70px #0b10372b }
+.delete-trip::backdrop { background: #0b103750 }
+.delete-trip h2 { font-size: 20px }
+.delete-trip p { margin-top: 12px; overflow-wrap: anywhere; line-height: 1.5 }
+.delete-trip > div { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px }
+.delete-trip button { padding: 10px 16px; font-weight: 600; border-radius: 10px }
+.delete-trip .confirm-delete { color: white; background: #ba283f }
+.delete-trip .confirm-delete:hover { background: #9a1d32 }

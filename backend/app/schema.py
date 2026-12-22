@@ -63,26 +63,22 @@ class Hotel(Model):
         return self
 
 
-class Attractions(Model):
-    type: Literal["search_attractions"]
-    destination: Text
-    query: Text
-
-
 class Ask(Model):
     type: Literal["ask_user"]
     question: Text
 
 
-class Day(Model):
-    date: date
-    activities: list[Text] = Field(min_length=1)
+class Budget(Model):
+    amount: float = Field(gt=0, allow_inf_nan=False)
+    currency: Code
+    basis: Literal["total", "per_person"]
 
 
 class Finish(Model):
     type: Literal["finish"]
     reply: Text
-    itinerary: list[Day] | None
+    scope: Literal["both", "flight", "accommodation"] = "both"
+    budget: Budget | None = None
 
 
 class Respond(Model):
@@ -107,7 +103,7 @@ class StateUpdate(Model):
 # Nested anyOf keeps the root an object for structured model output.
 class Decision(Model):
     state_update: StateUpdate | None = None
-    action: Flight | Hotel | Attractions | Ask | Respond | Finish
+    action: Flight | Hotel | Ask | Respond | Finish
 
 
 class DirectAnswer(Respond):
@@ -125,5 +121,5 @@ class Message(Model):
 class Response(Model):
     status: Literal["needs_input", "complete"]
     text: str
-    itinerary: list[Day] | None
+    comparison: dict | None = None
     simulated: bool

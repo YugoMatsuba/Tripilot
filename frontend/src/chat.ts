@@ -1,8 +1,11 @@
+import type { ComparisonData } from './Comparison'
+
 export type Message = {
   role: 'user' | 'assistant'
   text: string
   time: string
   itinerary?: Day[]
+  comparison?: ComparisonData
 }
 
 export type Trip = {
@@ -16,10 +19,11 @@ type Day = { date: string, activities: string[] }
 type Reply = {
   status: 'needs_input' | 'complete'
   text: string
-  itinerary: Day[] | null
+  comparison: ComparisonData | null
 }
 
 export type ChatClient = {
+  deleteTrip: (tripId: string) => Promise<void>
   send: (tripId: string, text: string, show: (value: string) => void) => Promise<Reply>
 }
 
@@ -58,6 +62,12 @@ export async function loadTrips(): Promise<Trip[]> {
 }
 
 export const chatClient: ChatClient = {
+  async deleteTrip(tripId) {
+    const response = await fetch(`/api/trips/${encodeURIComponent(tripId)}`, { method: 'DELETE' })
+    if (response.status === 401) window.location.reload()
+    // A failed first message or deletion in another tab can leave only a local entry.
+    if (response.status !== 204 && response.status !== 404) throw new Error('Deletion failed')
+  },
   async send(tripId, text, show) {
     const response = await fetch(`/api/trips/${encodeURIComponent(tripId)}/messages`, {
       method: 'POST',
