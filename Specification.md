@@ -1,4 +1,4 @@
-# TripPilot AI — Project Specification
+# Tripilot — Project Specification
 
 ## 1. Project Overview
 
