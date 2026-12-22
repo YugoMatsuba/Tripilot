@@ -33,17 +33,16 @@ The React client sends each message to FastAPI, which runs a [LangGraph workflow
 
 ```mermaid
 flowchart TD
-    Start([New message]) --> D["decide · Choose and validate one action"]
-    D -->|Search flights or hotels| S["search · Query SerpApi MCP or simulator"]
-    S -->|Results, empty response or failure| D
-    D -->|Invalid output, one retry| D
-    D -->|Clarification needed| A["ask_user · Save state and pause"]
-    A -->|Traveler replies in the same trip| D
-    D -->|Respond or finish after searching| C{"Do the quotes meet the constraints?"}
-    C -->|No| A
-    C -->|Yes| R([Show comparison])
-    D -->|Direct answer| T([Reply in chat])
-    D -->|Unrecoverable error or limit| E([End turn with error])
+    D["<b>1. Decide</b><br/>Review the trip and any results"] --> Q{"Need another search?"}
+    Q -->|No| R["<b>Reply</b><br/>Share options or ask a question"]
+    Q -->|Yes| S["<b>2. Search</b><br/>Look up flights or stays"]
+    S --> O["<b>3. Observe</b><br/>Add results to the trip context"]
+    O --> D
+
+    style D fill:#fff1c7,stroke:#d6ad46,color:#172043
+    style S fill:#e0e7ff,stroke:#818cf8,color:#172043
+    style O fill:#e0e7ff,stroke:#818cf8,color:#172043
+    style R fill:#dcfce7,stroke:#56b689,color:#172043
 ```
 
 The graph has three nodes. The comparison check runs inside `decide`.
